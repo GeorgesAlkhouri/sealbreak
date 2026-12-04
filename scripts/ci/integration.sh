@@ -178,43 +178,6 @@ EOF
     ;;
 esac
 
-"$server_bin" server -config="$work_dir/server.hcl" >"$server_log" 2>&1 &
-server_pid="$!"
-
-ready=false
-for _ in {1..30}; do
-  if ! kill -0 "$server_pid" >/dev/null 2>&1; then
-    echo "$server exited before becoming ready" >&2
-    cat "$server_log" >&2
-    exit 1
-  fi
-
-  status="$(curl --silent --output /dev/null --write-out '%{http_code}' --cacert "$tls_dir/ca.crt" https://127.0.0.1:8200/v1/sys/health || true)"
-  if [[ "$status" == "501" ]]; then
-    ready=true
-    break
-  fi
-
-  sleep 1
-done
-
-if [[ "$ready" != "true" ]]; then
-  echo "$server did not reach the expected uninitialized health state" >&2
-  cat "$server_log" >&2
-  exit 1
-fi
-
-init_json="$work_dir/init.json"
-curl --fail-with-body --silent --show-error --cacert "$tls_dir/ca.crt" --header "Content-Type: application/json" --request POST --data '{"secret_shares":3,"secret_threshold":2}' https://127.0.0.1:8200/v1/sys/init --output "$init_json"
-
-first_share="$(jq -er '.keys_base64[0]' "$init_json")"
-second_share="$(jq -er '.keys_base64[1]' "$init_json")"
-
-if [[ "${GITHUB_ACTIONS:-}" == "true" ]]; then
-  echo "::add-mask::$first_share"
-  echo "::add-mask::$second_share"
-fi
-
 : "${SEALBREAK_IOS_RUNTIME:?SEALBREAK_IOS_RUNTIME must be set to an exact CoreSimulator runtime identifier}"
 : "${SEALBREAK_SIMULATOR_DEVICE_TYPE:?SEALBREAK_SIMULATOR_DEVICE_TYPE must be set to an exact CoreSimulator device type identifier}"
 
@@ -369,22 +332,67 @@ if [[ "${SEALBREAK_IOS_RUNTIME_DOWNLOADED:-}" == "true" ]]; then
   fi
 fi
 
+xcodebuild_test_args=(
+  -configuration Debug
+  -destination "platform=iOS Simulator,id=$simulator_udid"
+  -derivedDataPath "$work_dir/DerivedData"
+  CODE_SIGNING_ALLOWED=NO
+  CODE_SIGNING_REQUIRED=NO
+  DEVELOPMENT_TEAM=
+  COMPILER_INDEX_STORE_ENABLE=NO
+  -only-testing:SealbreakIntegrationTests
+)
+
+# Build before the server starts, so the server only runs while the test
+# needs it instead of waiting through a build that takes many minutes on CI.
+# A failed build exits here; the trap removes the simulator.
+xcodebuild "${xcodebuild_project_args[@]}" "${xcodebuild_test_args[@]}" build-for-testing
+
+"$server_bin" server -config="$work_dir/server.hcl" >"$server_log" 2>&1 &
+server_pid="$!"
+
+ready=false
+for _ in {1..30}; do
+  if ! kill -0 "$server_pid" >/dev/null 2>&1; then
+    echo "$server exited before becoming ready" >&2
+    cat "$server_log" >&2
+    exit 1
+  fi
+
+  status="$(curl --silent --output /dev/null --write-out '%{http_code}' --cacert "$tls_dir/ca.crt" https://127.0.0.1:8200/v1/sys/health || true)"
+  if [[ "$status" == "501" ]]; then
+    ready=true
+    break
+  fi
+
+  sleep 1
+done
+
+if [[ "$ready" != "true" ]]; then
+  echo "$server did not reach the expected uninitialized health state" >&2
+  cat "$server_log" >&2
+  exit 1
+fi
+
+init_json="$work_dir/init.json"
+curl --fail-with-body --silent --show-error --cacert "$tls_dir/ca.crt" --header "Content-Type: application/json" --request POST --data '{"secret_shares":3,"secret_threshold":2}' https://127.0.0.1:8200/v1/sys/init --output "$init_json"
+
+first_share="$(jq -er '.keys_base64[0]' "$init_json")"
+second_share="$(jq -er '.keys_base64[1]' "$init_json")"
+
+if [[ "${GITHUB_ACTIONS:-}" == "true" ]]; then
+  echo "::add-mask::$first_share"
+  echo "::add-mask::$second_share"
+fi
+
 test_status=0
 TEST_RUNNER_SEALBREAK_INTEGRATION_SERVER_URL="https://127.0.0.1:8200" \
 TEST_RUNNER_SEALBREAK_INTEGRATION_SERVER_PRODUCT="$server" \
 TEST_RUNNER_SEALBREAK_INTEGRATION_SHARE_1="$first_share" \
 TEST_RUNNER_SEALBREAK_INTEGRATION_SHARE_2="$second_share" \
-xcodebuild "${xcodebuild_project_args[@]}" \
-  -configuration Debug \
-  -destination "platform=iOS Simulator,id=$simulator_udid" \
-  -derivedDataPath "$work_dir/DerivedData" \
+xcodebuild "${xcodebuild_project_args[@]}" "${xcodebuild_test_args[@]}" \
   -resultBundlePath "$work_dir/integration.xcresult" \
-  CODE_SIGNING_ALLOWED=NO \
-  CODE_SIGNING_REQUIRED=NO \
-  DEVELOPMENT_TEAM= \
-  COMPILER_INDEX_STORE_ENABLE=NO \
-  -only-testing:SealbreakIntegrationTests \
-  test || test_status=$?
+  test-without-building || test_status=$?
 
 # Export before cleanup removes the result bundle. GitHub log masking does not
 # redact uploaded files, so remove the two temporary shares from JUnit as well.
