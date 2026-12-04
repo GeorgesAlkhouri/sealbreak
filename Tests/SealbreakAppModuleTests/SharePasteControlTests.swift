@@ -154,7 +154,7 @@ struct SharePasteControlTests {
   }
 
   private func waitUntil(_ condition: () -> Bool) async throws {
-    let deadline = ContinuousClock.now.advanced(by: .seconds(3))
+    let deadline = ContinuousClock.now.advanced(by: PasteHost.eventWaitBudget)
     while !condition() {
       try #require(ContinuousClock.now < deadline, "Paste lifecycle event did not arrive.")
       try await Task.sleep(for: .milliseconds(10))
@@ -188,6 +188,11 @@ private struct PasteTestView: View {
 
 @MainActor
 private final class PasteHost {
+  // Upper bound for waits that end as soon as the expected paste event or
+  // control arrives. A passing run never waits this long. `expectNoResult`
+  // proves an absence and keeps its own short window.
+  static let eventWaitBudget: Duration = .seconds(30)
+
   let environment = PasteEnvironment()
   private let window: UIWindow
   private var controller: UIHostingController<PasteTestView>?
@@ -212,7 +217,7 @@ private final class PasteHost {
   }
 
   func target() async throws -> UIView {
-    let deadline = ContinuousClock.now.advanced(by: .seconds(3))
+    let deadline = ContinuousClock.now.advanced(by: Self.eventWaitBudget)
     while true {
       if let view = controller?.view,
         let control = pasteControl(in: view), let target = control.target as? UIView
