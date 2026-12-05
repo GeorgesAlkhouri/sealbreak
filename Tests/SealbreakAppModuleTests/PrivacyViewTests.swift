@@ -29,7 +29,7 @@ final class PrivacyViewTests: XCTestCase {
     try await fixture.host.waitUntil { fixture.probe.pendingCount == 1 }
     fixture.probe.succeed(fixture.fragment)
     // Hide on publication, before the expiry task gets a chance to sleep.
-    let deadline = ContinuousClock.now.advanced(by: .seconds(3))
+    let deadline = ContinuousClock.now.advanced(by: PrivacyViewHost.stateWaitBudget)
     while fixture.store.home?.serverDetails?.shareFragment == nil {
       if ContinuousClock.now >= deadline {
         XCTFail("Fragment did not appear")
@@ -386,6 +386,14 @@ final class PrivacyViewHost {
   static let imageStrategy: Snapshotting<UIImage, UIImage> = .image(
     precision: 1, perceptualPrecision: 0.98)
 
+  // Upper bound for waits that end as soon as the expected state or completion
+  // arrives. A passing run never waits this long. CI simulators can need
+  // seconds per UI step, so this only decides how long a real failure takes.
+  static let stateWaitBudget: Duration = .seconds(30)
+  // Wall-clock window for presented sheet rendering to become stable. The
+  // stability criterion in `preparePresentedMaterials` stays the same.
+  static let presentedMaterialsSettleBudget: Duration = .seconds(10)
+
   let window: UIWindow
   let controller: UIHostingController<AnyView>
   private let previousAnimations = UIView.areAnimationsEnabled
@@ -442,7 +450,7 @@ final class PrivacyViewHost {
     // cancel job), so this only bounds how long a loaded CI simulator takes to
     // deliver the environment change. A stalled main thread can spend the whole
     // budget before that work runs; check once more after it had a turn.
-    let deadline = ContinuousClock.now.advanced(by: .seconds(10))
+    let deadline = ContinuousClock.now.advanced(by: Self.stateWaitBudget)
     while !condition() {
       if ContinuousClock.now >= deadline {
         try await Task.sleep(for: .milliseconds(10))
@@ -509,9 +517,13 @@ final class PrivacyViewHost {
     // A single warm-up and fixed delay are insufficient on a busy CI simulator.
     // Use the same perceptual comparison as the snapshot assertion: harmless
     // glass color variations must not keep the preparation loop running.
+    // A slow simulator renders fewer captures per second, so bound the loop by
+    // wall-clock time instead of a capture count.
+    let deadline = ContinuousClock.now.advanced(by: Self.presentedMaterialsSettleBudget)
     var previous: UIImage?
     var matchingCaptures = 0
-    for capture in 0..<8 {
+    var capture = 0
+    while ContinuousClock.now < deadline {
       window.layoutIfNeeded()
       let image = try renderImage(in: window)
       let matchesPrevious =
@@ -519,10 +531,13 @@ final class PrivacyViewHost {
       matchingCaptures = matchesPrevious ? matchingCaptures + 1 : 0
       previous = image
       if capture >= 3, matchingCaptures >= 2 { return }
+      capture += 1
       await Task.yield()
       try await Task.sleep(for: .milliseconds(60))
     }
-    XCTFail("Presented sheet rendering did not settle within eight captures.")
+    XCTFail(
+      "Presented sheet rendering did not settle within "
+        + "\(Self.presentedMaterialsSettleBudget) after \(capture) captures.")
     throw NSError(domain: "PrivacyViewHost", code: 1)
   }
 
@@ -543,7 +558,8 @@ final class PrivacyViewHost {
       completion.fulfill()
     }
     defer { waiter.cancel() }
-    let result = await XCTWaiter.fulfillment(of: [completion], timeout: 3)
+    let result = await XCTWaiter.fulfillment(
+      of: [completion], timeout: TimeInterval(Self.stateWaitBudget.components.seconds))
     _ = try XCTUnwrap(result == .completed ? true : nil, "The store effect did not finish.")
   }
 

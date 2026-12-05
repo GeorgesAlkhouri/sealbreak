@@ -15,6 +15,10 @@ import XCTest
 @Suite(.serialized)
 struct SerialExecutorTests {}
 
+// Upper bound for waits on a controlled reply, sleep, or completion; they end as soon as it
+// arrives, so only a real failure waits this long on a slow CI simulator.
+private let controlledEventWaitBudget: TimeInterval = 30
+
 extension SerialExecutorTests {
   @Suite(.timeLimit(.minutes(1)))
   @MainActor
@@ -435,7 +439,8 @@ final class ControllerPlatform {
   }
 
   func waitForSleep() async throws {
-    let result = await XCTWaiter.fulfillment(of: [sleepStarted], timeout: 3)
+    let result = await XCTWaiter.fulfillment(
+      of: [sleepStarted], timeout: controlledEventWaitBudget)
     try #require(
       result == .completed, "Controller did not start its foreground wait after authorization.")
   }
@@ -570,7 +575,8 @@ struct ControllerTestTask<Value: Sendable> {
 
   var value: Value {
     get async throws {
-      let result = await XCTWaiter.fulfillment(of: [completion], timeout: 3)
+      let result = await XCTWaiter.fulfillment(
+        of: [completion], timeout: controlledEventWaitBudget)
       try #require(
         result == .completed,
         "Controller operation did not complete after the controlled reply or clock advance.")
@@ -653,7 +659,8 @@ final class ControlledLAContext: LAContext, @unchecked Sendable {
   override func invalidate() { withState { $0.invalidationCount += 1 } }
 
   func waitForEvaluation() async throws {
-    let result = await XCTWaiter.fulfillment(of: [evaluationStarted], timeout: 3)
+    let result = await XCTWaiter.fulfillment(
+      of: [evaluationStarted], timeout: controlledEventWaitBudget)
     try #require(result == .completed, "Controller did not request Face ID evaluation.")
   }
 

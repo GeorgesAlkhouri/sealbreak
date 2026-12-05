@@ -86,8 +86,12 @@ extension SerialExecutorTests {
         id: UUID(), name: "Synthetic", address: "https://bao.example.com", product: .openBao)
     }
 
+    // Upper bound for reaching a controlled dependency; the wait ends as soon as it is
+    // reached, so only a real failure waits this long on a slow CI simulator.
+    private static let dependencyWaitBudget: Duration = .seconds(30)
+
     private func waitUntil(_ condition: () -> Bool) async throws {
-      let deadline = ContinuousClock.now.advanced(by: .seconds(3))
+      let deadline = ContinuousClock.now.advanced(by: Self.dependencyWaitBudget)
       while !condition() {
         try #require(ContinuousClock.now < deadline, "Controlled dependency was not reached.")
         try await Task.sleep(for: .milliseconds(10))
