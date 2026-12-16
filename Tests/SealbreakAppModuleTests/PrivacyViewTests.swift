@@ -390,9 +390,11 @@ final class PrivacyViewHost {
   // arrives. A passing run never waits this long. CI simulators can need
   // seconds per UI step, so this only decides how long a real failure takes.
   static let stateWaitBudget: Duration = .seconds(30)
-  // Wall-clock window for presented sheet rendering to become stable. The
-  // stability criterion in `preparePresentedMaterials` stays the same.
+  // Presented sheet rendering gets at least this wall-clock window and at least
+  // this many captures to become stable. The stability criterion in
+  // `preparePresentedMaterials` stays the same.
   static let presentedMaterialsSettleBudget: Duration = .seconds(10)
+  static let presentedMaterialsMinimumCaptures = 8
 
   let window: UIWindow
   let controller: UIHostingController<AnyView>
@@ -517,13 +519,15 @@ final class PrivacyViewHost {
     // A single warm-up and fixed delay are insufficient on a busy CI simulator.
     // Use the same perceptual comparison as the snapshot assertion: harmless
     // glass color variations must not keep the preparation loop running.
-    // A slow simulator renders fewer captures per second, so bound the loop by
-    // wall-clock time instead of a capture count.
-    let deadline = ContinuousClock.now.advanced(by: Self.presentedMaterialsSettleBudget)
+    // A slow simulator can need seconds per capture, and a fast one can capture
+    // the same unfinished frame several times. Give up only after both the
+    // wall-clock window and the minimum number of captures are used.
+    let start = ContinuousClock.now
+    let deadline = start.advanced(by: Self.presentedMaterialsSettleBudget)
     var previous: UIImage?
     var matchingCaptures = 0
     var capture = 0
-    while ContinuousClock.now < deadline {
+    while capture < Self.presentedMaterialsMinimumCaptures || ContinuousClock.now < deadline {
       window.layoutIfNeeded()
       let image = try renderImage(in: window)
       let matchesPrevious =
@@ -536,8 +540,8 @@ final class PrivacyViewHost {
       try await Task.sleep(for: .milliseconds(60))
     }
     XCTFail(
-      "Presented sheet rendering did not settle within "
-        + "\(Self.presentedMaterialsSettleBudget) after \(capture) captures.")
+      "Presented sheet rendering did not settle after \(capture) captures "
+        + "in \(ContinuousClock.now - start).")
     throw NSError(domain: "PrivacyViewHost", code: 1)
   }
 
