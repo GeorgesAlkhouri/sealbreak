@@ -17,7 +17,7 @@ let package = Package(
   dependencies: [
     .package(
       url: "https://github.com/pointfreeco/swift-composable-architecture",
-      exact: "1.26.2"
+      exact: "1.27.0"
     )
   ],
   targets: [
