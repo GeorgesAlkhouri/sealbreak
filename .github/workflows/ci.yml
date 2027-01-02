@@ -101,7 +101,7 @@ jobs:
           xcrun llvm-cov export "${objects[@]}" -instr-profile "$profile" -format=lcov > coverage.lcov
       - name: Upload Core and Infrastructure test results to Codecov
         if: ${{ !cancelled() && hashFiles('build/test-results/package.junit.xml', 'build/test-results/package.junit-swift-testing.xml') != '' }}
-        uses: codecov/codecov-action@303a32d7a59b442fa8d48b6a1cc6825c09c847a5 # v7.1.1
+        uses: codecov/codecov-action@84b928902c8a96b3233d9019a0c1384c2a593d32 # v7.2.0
         with:
           files: build/test-results/package.junit.xml,build/test-results/package.junit-swift-testing.xml
           report_type: test_results
@@ -110,7 +110,7 @@ jobs:
           fail_ci_if_error: true
           use_oidc: true
       - name: Upload coverage to Codecov
-        uses: codecov/codecov-action@303a32d7a59b442fa8d48b6a1cc6825c09c847a5 # v7.1.1
+        uses: codecov/codecov-action@84b928902c8a96b3233d9019a0c1384c2a593d32 # v7.2.0
         with:
           files: coverage.lcov
           fail_ci_if_error: true
@@ -247,7 +247,7 @@ jobs:
           mv build/test-results/appmodule.junit.xml.tmp build/test-results/appmodule.junit.xml
       - name: Upload hosted iOS AppModule test results to Codecov
         if: ${{ !cancelled() && hashFiles('build/test-results/appmodule.junit.xml') != '' }}
-        uses: codecov/codecov-action@303a32d7a59b442fa8d48b6a1cc6825c09c847a5 # v7.1.1
+        uses: codecov/codecov-action@84b928902c8a96b3233d9019a0c1384c2a593d32 # v7.2.0
         with:
           files: build/test-results/appmodule.junit.xml
           report_type: test_results
@@ -277,7 +277,7 @@ jobs:
             > ios-coverage.lcov
           grep -q '^SF:' ios-coverage.lcov
       - name: Upload hosted iOS coverage to Codecov
-        uses: codecov/codecov-action@303a32d7a59b442fa8d48b6a1cc6825c09c847a5 # v7.1.1
+        uses: codecov/codecov-action@84b928902c8a96b3233d9019a0c1384c2a593d32 # v7.2.0
         with:
           files: ios-coverage.lcov
           disable_search: true

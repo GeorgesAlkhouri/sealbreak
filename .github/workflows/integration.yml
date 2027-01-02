@@ -70,7 +70,7 @@ jobs:
         run: bash scripts/ci/integration.sh "${{ matrix.server.name }}" "${{ matrix.server.version }}"
       - name: Upload integration test results to Codecov
         if: ${{ !cancelled() && hashFiles(format('build/test-results/integration-{0}.junit.xml', matrix.server.name)) != '' }}
-        uses: codecov/codecov-action@303a32d7a59b442fa8d48b6a1cc6825c09c847a5 # v7.1.1
+        uses: codecov/codecov-action@84b928902c8a96b3233d9019a0c1384c2a593d32 # v7.2.0
         with:
           files: build/test-results/integration-${{ matrix.server.name }}.junit.xml
           report_type: test_results
